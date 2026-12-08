@@ -1,6 +1,6 @@
 # lms-api
 
-REST API for a learning management system: accounts, roles, courses, lessons, quizzes and progress.
+REST API for a learning management system: accounts, roles, courses, lessons, quizzes, assignments, offline course sales and an admin console.
 
 Node.js, Express, TypeScript, MongoDB.
 
@@ -16,8 +16,13 @@ Node.js, Express, TypeScript, MongoDB.
 - Students take a quiz and get graded immediately: score, percentage and pass or fail
 - Correct answers never leave the server for a student, only for the course owner
 - Instructors read every attempt with the student behind it, plus per-course quiz statistics
+- Courses carry a price, and students order them without any online gateway: they pick a way to pay, get a reference code, and an admin confirms the money arrived to unlock the course
+- Instructors post assignments with a due date and points; students upload their work (PDF, Word, text, zip or an image, up to 10 MB) and resubmit to replace it
+- Instructors read every submission, grade it out of the assignment's maximum and leave feedback
+- Students get one list of every assignment due across the courses they are enrolled in
+- Admins see the whole platform in one place: users by role, courses with students and revenue, every order with its status, and can promote a student to instructor
 - Request validation with Zod and one shared error format
-- 48 tests against an in-memory MongoDB, typecheck and tests on every push
+- 75 tests against an in-memory MongoDB, typecheck and tests on every push
 
 ## Stack
 
@@ -84,6 +89,27 @@ docker compose up --build
 | POST | `/api/quizzes/:quizId/attempts` | enrolled student | Submit answers and get graded |
 | GET | `/api/quizzes/:quizId/attempts/me` | enrolled student | My attempts on this quiz |
 | GET | `/api/quizzes/:quizId/attempts` | owner, admin | Every attempt, with the student |
+| GET | `/api/purchases/methods` | public | The offline ways to pay, with instructions |
+| POST | `/api/courses/:id/purchase` | authenticated | Open an order for a paid course, returns its reference code |
+| GET | `/api/purchases/me` | authenticated | My orders |
+| GET | `/api/purchases/:id` | owner, admin | One order |
+| POST | `/api/purchases/:id/cancel` | owner, admin | Cancel a pending order |
+| POST | `/api/purchases/:id/confirm` | admin | The money arrived: mark it paid and enroll the student |
+| GET | `/api/purchases` | admin | Every order, filterable by status |
+| POST | `/api/courses/:courseId/assignments` | owner, admin | Create an assignment |
+| GET | `/api/courses/:courseId/assignments` | enrolled, owner, admin | Course assignments; owners also see submission counts |
+| GET | `/api/assignments/mine` | authenticated | Everything due across my enrolled courses |
+| GET | `/api/assignments/:id` | enrolled, owner, admin | One assignment |
+| PATCH | `/api/assignments/:id` | owner, admin | Edit an assignment |
+| DELETE | `/api/assignments/:id` | owner, admin | Delete an assignment and its files |
+| POST | `/api/assignments/:id/submissions` | enrolled student | Upload work (multipart, field `file`), resubmitting replaces it |
+| GET | `/api/assignments/:id/submissions` | owner, admin | Every submission with the student |
+| GET | `/api/submissions/:id/file` | owner, admin | Download the uploaded file |
+| PATCH | `/api/submissions/:id/grade` | owner, admin | Grade and leave feedback |
+| GET | `/api/admin/overview` | admin | Platform totals, orders and revenue |
+| GET | `/api/admin/users` | admin | Every user, filterable by role and search |
+| PATCH | `/api/admin/users/:id/role` | admin | Change a role |
+| GET | `/api/admin/courses` | admin | Every course with students and revenue |
 
 ## Layout
 
@@ -91,8 +117,10 @@ docker compose up --build
 src/
   config/        environment and database connection
   middleware/    authentication, optional auth, role checks, error handling
-  models/        Mongoose schemas (User, Course, Lesson, Enrollment, Quiz, QuizAttempt)
-  modules/       feature folders (auth, users, courses, lessons, enrollments, quizzes)
+  models/        Mongoose schemas (User, Course, Lesson, Enrollment, Quiz, QuizAttempt,
+                 Purchase, Assignment, Submission)
+  modules/       feature folders (auth, users, courses, lessons, enrollments, quizzes,
+                 purchases, assignments, admin)
   utils/         token helpers
 tests/           API tests against an in-memory MongoDB
 ```
@@ -113,8 +141,15 @@ Routes stay thin, controllers parse and validate input, services hold the logic.
 - **Grading happens on the server, from the stored answer key.** The request carries only the chosen option indexes, so a client cannot post its own score.
 - **An attempt is a single immutable record.** The score, the percentage and the pass flag are written once at submit time, not recomputed on read.
 - **Answers are stripped per viewer, not per route.** One serializer decides whether `correctIndex` is included, keyed on who is asking, so a new endpoint cannot leak the key by forgetting a flag.
+- **Buying a course never touches a payment gateway.** The order is a record of intent: a method, an amount and a reference code the student can quote anywhere. Only an admin confirming that the money arrived flips it to paid and creates the enrollment, so the course stays locked until a human says the money is in.
+- **One live order per student per course.** A pending or paid order blocks a second one; a cancelled order does not, so a student who changes their mind can order again.
+- **A free course refuses an order.** It says to enroll directly instead, so a zero-price course never sits in an admin queue.
+- **The uploaded file is stored under a generated name.** The original filename is kept only as a label, which keeps a hostile filename out of the filesystem.
+- **Resubmitting replaces the previous file and clears the grade.** A student who sends a new version gets it graded fresh instead of inheriting the old mark.
+- **Only the file's owner and the course's staff can download it.** The check lives in the service, so a guessed id is not enough.
+- **The admin console is one namespace with one guard.** `adminRouter.use(requireAuth, requireRole('admin'))` closes every route under it, so a new admin endpoint cannot be added unprotected by accident.
 - **Tests run against a real MongoDB engine in memory.** No mocks of Mongoose, so the queries in the tests are the queries in production.
 
 ## Next
 
-The React client.
+The React client: Arabic and English, a storefront with the order flow, and the admin screens.
