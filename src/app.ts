@@ -15,6 +15,7 @@ import {
 import { adminRouter } from './modules/admin/admin.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
 import { devRouter } from './modules/mail/mail.routes';
+import { certificatesRouter } from './modules/certificates/certificates.routes';
 import { env } from './config/env';
 import { errorHandler, notFound } from './middleware/error';
 
@@ -40,6 +41,7 @@ export function createApp(): Express {
   app.use('/api/submissions', submissionsRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/notifications', notificationsRouter);
+  app.use('/api/certificates', certificatesRouter);
 
   // The recorded outbox is a development aid. It is not a route in production.
   if (!env.isProduction) {
