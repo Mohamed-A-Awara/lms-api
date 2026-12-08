@@ -1,35 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import type { Express } from 'express';
+import { createUser, startTestApp, stopTestApp } from './helpers';
 
-let mongo: MongoMemoryServer;
 let app: Express;
 
 beforeAll(async () => {
-  mongo = await MongoMemoryServer.create();
-  await mongoose.connect(mongo.getUri());
-  const { createApp } = await import('../src/app');
-  app = createApp();
+  app = await startTestApp();
 });
 
 afterAll(async () => {
-  await mongoose.disconnect();
-  await mongo.stop();
+  await stopTestApp();
 });
 
 const student = {
   name: 'Sara Student',
   email: 'sara@example.com',
   password: 'password123',
-};
-
-const admin = {
-  name: 'Omar Admin',
-  email: 'omar@example.com',
-  password: 'password123',
-  role: 'admin' as const,
 };
 
 describe('auth', () => {
@@ -42,6 +29,14 @@ describe('auth', () => {
     expect(typeof res.body.accessToken).toBe('string');
     expect(typeof res.body.refreshToken).toBe('string');
     expect(res.body.user.passwordHash).toBeUndefined();
+  });
+
+  it('refuses to register an admin through the public endpoint', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ ...student, email: 'sneaky@example.com', role: 'admin' });
+
+    expect(res.status).toBe(422);
   });
 
   it('rejects a duplicate email', async () => {
@@ -88,6 +83,22 @@ describe('auth', () => {
     expect(refreshed.status).toBe(200);
     expect(typeof refreshed.body.accessToken).toBe('string');
   });
+
+  it('invalidates the refresh token on logout', async () => {
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ email: student.email, password: student.password });
+
+    await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${login.body.accessToken}`);
+
+    const refreshed = await request(app)
+      .post('/api/auth/refresh')
+      .send({ refreshToken: login.body.refreshToken });
+
+    expect(refreshed.status).toBe(401);
+  });
 });
 
 describe('role based access', () => {
@@ -104,11 +115,11 @@ describe('role based access', () => {
   });
 
   it('allows an admin to list users', async () => {
-    await request(app).post('/api/auth/register').send(admin);
+    await createUser('omar@example.com', 'admin');
 
     const login = await request(app)
       .post('/api/auth/login')
-      .send({ email: admin.email, password: admin.password });
+      .send({ email: 'omar@example.com', password: 'password123' });
 
     const res = await request(app)
       .get('/api/users')
