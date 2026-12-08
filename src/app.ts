@@ -1,0 +1,26 @@
+import express, { type Express } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { authRouter } from './modules/auth/auth.routes';
+import { usersRouter } from './modules/users/users.routes';
+import { errorHandler, notFound } from './middleware/error';
+
+export function createApp(): Express {
+  const app = express();
+
+  app.use(helmet());
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
+
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', uptime: process.uptime() });
+  });
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', usersRouter);
+
+  app.use(notFound);
+  app.use(errorHandler);
+
+  return app;
+}
