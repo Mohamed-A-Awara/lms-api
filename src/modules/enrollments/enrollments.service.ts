@@ -5,6 +5,7 @@ import { LessonModel } from '../../models/Lesson';
 import { UserModel } from '../../models/User';
 import { ApiError } from '../../middleware/error';
 import { findOrFail, type Actor } from '../courses/courses.service';
+import { issueCertificateForCompletion } from '../certificates/certificates.service';
 
 function progressOf(enrollment: EnrollmentDocument, lessonsCount: number) {
   if (lessonsCount === 0) {
@@ -131,7 +132,15 @@ export async function setLessonCompletion(
   );
 
   const course = await findOrFail(courseId);
-  return toPublicEnrollment(updated ?? enrollment, course);
+  const current = updated ?? enrollment;
+
+  // Finishing the last lesson is what earns the certificate. The call never
+  // throws: a certificate that cannot be issued must not fail the completion.
+  if (completed && progressOf(current, course.lessonsCount) === 100) {
+    await issueCertificateForCompletion(actor.id, courseId);
+  }
+
+  return toPublicEnrollment(current, course);
 }
 
 export async function listCourseStudents(courseId: string, actor: Actor) {
