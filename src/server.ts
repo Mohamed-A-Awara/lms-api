@@ -1,12 +1,19 @@
+import { createServer } from 'node:http';
 import { createApp } from './app';
 import { connectDatabase, disconnectDatabase } from './config/db';
 import { env } from './config/env';
+import { attachRealtime } from './realtime/socket';
 
 async function main(): Promise<void> {
   await connectDatabase(env.mongoUri);
 
   const app = createApp();
-  const server = app.listen(env.port, () => {
+  // Socket.IO shares the HTTP server Express listens on, so the browser
+  // connects to the same origin it already uses for the API.
+  const server = createServer(app);
+  const io = attachRealtime(server);
+
+  server.listen(env.port, () => {
     // eslint-disable-next-line no-console
     console.log(`lms-api listening on port ${env.port} (${env.nodeEnv})`);
   });
@@ -14,7 +21,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     // eslint-disable-next-line no-console
     console.log(`${signal} received, shutting down`);
-    server.close();
+    await io.close();
     await disconnectDatabase();
     process.exit(0);
   };
