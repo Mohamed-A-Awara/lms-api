@@ -4,6 +4,8 @@ export interface Enrollment {
   student: Types.ObjectId;
   course: Types.ObjectId;
   completedLessons: Types.ObjectId[];
+  /** Quizzes on this course the student has passed. */
+  passedQuizIds: Types.ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -27,6 +29,11 @@ const enrollmentSchema = new Schema<Enrollment>(
     completedLessons: {
       type: [Schema.Types.ObjectId],
       ref: 'Lesson',
+      default: [],
+    },
+    passedQuizIds: {
+      type: [Schema.Types.ObjectId],
+      ref: 'Quiz',
       default: [],
     },
   },
