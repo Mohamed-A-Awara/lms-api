@@ -25,6 +25,16 @@ export function errorHandler(
     return;
   }
 
+  if (err instanceof Error && err.name === 'MulterError') {
+    const code = (err as Error & { code?: string }).code;
+    if (code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({ error: 'That file is too big. The limit is 10 MB.' });
+      return;
+    }
+    res.status(422).json({ error: err.message });
+    return;
+  }
+
   if (err instanceof Error && err.name === 'ValidationError') {
     res.status(400).json({ error: err.message });
     return;
