@@ -2,7 +2,7 @@
   "name": "lms-api",
   "version": "0.1.0",
   "private": true,
-  "description": "REST API for a learning management system: users, roles, courses and enrollment.",
+  "description": "REST API for a learning management system: users, roles, courses, lessons, quizzes, assignments, offline purchases and an admin console.",
   "main": "dist/server.js",
   "engines": {
     "node": ">=20"
@@ -23,6 +23,7 @@
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.5.1",
+    "multer": "^2.0.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -30,6 +31,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.6",
+    "@types/multer": "^1.4.11",
     "@types/node": "^20.14.12",
     "@types/supertest": "^6.0.2",
     "mongodb-memory-server": "^10.0.0",
