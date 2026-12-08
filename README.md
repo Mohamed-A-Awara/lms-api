@@ -1,6 +1,6 @@
 # lms-api
 
-REST API for a learning management system: accounts, roles, courses, lessons, quizzes, assignments, offline course sales and an admin console.
+REST API for a learning management system: accounts, roles, courses, lessons, quizzes, assignments, offline course sales, an admin console, live notifications and automatic email.
 
 Node.js, Express, TypeScript, MongoDB.
 
@@ -21,8 +21,12 @@ Node.js, Express, TypeScript, MongoDB.
 - Instructors read every submission, grade it out of the assignment's maximum and leave feedback
 - Students get one list of every assignment due across the courses they are enrolled in
 - Admins see the whole platform in one place: users by role, courses with students and revenue, every order with its status, and can promote a student to instructor
+- Four things push a live notification over Socket.IO to the person they concern: a new assignment, a submission, a grade, a confirmed order
+- Every notification is stored too, so the badge survives a refresh and a client that was offline still finds the event in its history
+- Automatic email for the four events people act on: the order with its reference code, the course opening, a posted grade, work waiting to be marked
+- Without SMTP the mailer records messages instead of sending them, and `GET /api/dev/outbox` shows exactly what would have gone out
 - Request validation with Zod and one shared error format
-- 75 tests against an in-memory MongoDB, typecheck and tests on every push
+- 95 tests against an in-memory MongoDB, typecheck and tests on every push
 
 ## Stack
 
@@ -33,6 +37,8 @@ Node.js, Express, TypeScript, MongoDB.
 | Database | MongoDB via Mongoose |
 | Auth | JWT access + refresh tokens, bcrypt |
 | Validation | Zod |
+| Realtime | Socket.IO, JWT handshake, one room per user |
+| Mail | Nodemailer, SMTP or an in-memory outbox |
 | Tests | Vitest + Supertest + mongodb-memory-server |
 | CI | GitHub Actions |
 | Container | Docker, docker-compose with Mongo |
@@ -46,6 +52,15 @@ npm run dev
 ```
 
 The API listens on `http://localhost:5000`. Health check: `GET /health`.
+
+### Environment
+
+`.env.example` lists every variable. Only the mail block is optional:
+
+| Variable | Purpose |
+| --- | --- |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Real sending. Leave any one of them empty and messages are recorded instead |
+| `MAIL_FROM` | The `From` header on every message |
 
 With Docker instead:
 
@@ -110,6 +125,46 @@ docker compose up --build
 | GET | `/api/admin/users` | admin | Every user, filterable by role and search |
 | PATCH | `/api/admin/users/:id/role` | admin | Change a role |
 | GET | `/api/admin/courses` | admin | Every course with students and revenue |
+| GET | `/api/notifications` | authenticated | My newest notifications and my unread count, `?limit=` (default 20, max 100) |
+| POST | `/api/notifications/read-all` | authenticated | Mark everything as read, clears the badge |
+| POST | `/api/notifications/:id/read` | authenticated | Mark one as read, 404 if it is not mine |
+| GET | `/api/dev/outbox` | development only | The last 50 messages the mailer recorded instead of sending |
+
+## Real-time notifications
+
+Socket.IO shares the HTTP server with Express, so the browser connects to the origin it already uses for the API:
+
+```ts
+import { io } from 'socket.io-client';
+
+const socket = io(API_URL, { auth: { token: accessToken } });
+
+socket.on('notification', (payload) => {
+  // { id, type, data, read, createdAt }
+});
+```
+
+The handshake carries the access token. A missing or invalid token is refused with `connect_error` before the socket is accepted, and every accepted socket joins the room `user:<userId>`. Nothing else is subscribed: a client only ever hears about its own user.
+
+| Type | Sent to | `data` |
+| --- | --- | --- |
+| `assignment.created` | every enrolled student of the course | `assignmentId`, `courseId`, `courseTitle`, `title`, `dueAt` |
+| `submission.received` | the course instructor | `assignmentId`, `courseId`, `assignmentTitle`, `studentName`, `fileName` |
+| `submission.graded` | the student who submitted | `assignmentId`, `assignmentTitle`, `grade`, `maxPoints`, `feedback` |
+| `order.confirmed` | the student who ordered | `purchaseId`, `reference`, `courseId`, `courseTitle` |
+
+The socket is the fast path; the stored notification is the record. `GET /api/notifications` returns the same object shape, so the badge and the list need no second format.
+
+## Automatic email
+
+| When | To | What it says |
+| --- | --- | --- |
+| An order is opened | the student | the course, the amount and currency, the payment method, and the reference code to quote when paying |
+| An order is confirmed | the student | the course is open now |
+| Work is submitted | the instructor | which student, which assignment, the file name |
+| A grade is posted | the student | the assignment, the grade out of the maximum, and the feedback if there is any |
+
+Set the SMTP variables and the mail leaves the process. Leave them empty and nodemailer's JSON transport runs the same code path but records the message instead: the last 50 are kept in memory and served from `GET /api/dev/outbox`, which is only mounted outside production.
 
 ## Layout
 
@@ -118,9 +173,10 @@ src/
   config/        environment and database connection
   middleware/    authentication, optional auth, role checks, error handling
   models/        Mongoose schemas (User, Course, Lesson, Enrollment, Quiz, QuizAttempt,
-                 Purchase, Assignment, Submission)
+                 Purchase, Assignment, Submission, Notification)
   modules/       feature folders (auth, users, courses, lessons, enrollments, quizzes,
-                 purchases, assignments, admin)
+                 purchases, assignments, admin, notifications, mail)
+  realtime/      the Socket.IO server and its token handshake
   utils/         token helpers
 tests/           API tests against an in-memory MongoDB
 ```
@@ -149,6 +205,14 @@ Routes stay thin, controllers parse and validate input, services hold the logic.
 - **Only the file's owner and the course's staff can download it.** The check lives in the service, so a guessed id is not enough.
 - **The admin console is one namespace with one guard.** `adminRouter.use(requireAuth, requireRole('admin'))` closes every route under it, so a new admin endpoint cannot be added unprotected by accident.
 - **Tests run against a real MongoDB engine in memory.** No mocks of Mongoose, so the queries in the tests are the queries in production.
+- **A notification is stored before it is pushed.** The socket is the fast path and the collection is the truth: a client that was offline still finds the event when it loads its history, and the badge is a `countDocuments`, not a client-side guess.
+- **The socket layer sits outside `createApp`.** `createApp()` stays a pure function that returns an Express app, so the tests import it and never open a port; `server.ts` owns the HTTP server and attaches Socket.IO to it.
+- **A feature calls `notify(userIds, type, data)`, never `io`.** Services hand over who, what and the facts; the transport is registered once at startup, which is also what lets a test swap it for a function that records calls.
+- **One room per user, joined from the verified token.** The room name comes from the token the handshake already checked, so a client cannot ask to listen on someone else's channel.
+- **Mail is queued, not awaited.** A slow or dead SMTP server cannot hold a response open, and every send is wrapped so a failure is logged and swallowed: a confirmed order stays confirmed even if the mail bounces. The trade-off is that a message can be lost if the process dies in the moment after the response, which is a queue's job in a real deployment.
+- **Without SMTP the mailer still formats the message.** The JSON transport runs the same code path and records the result, so local runs and CI exercise the templates with no mail server, and the outbox shows the exact text a student would read.
+- **The build puts the server at `dist/server.js`.** The tsc program is exactly `src/`, so `rootDir` is `src` and the output mirrors that folder; `package.json` names the same path, so `npm run build && npm start` runs what the build just produced.
+- **The outbox route is not mounted in production.** `createApp()` adds `/api/dev` only when `NODE_ENV` is not production, so a forgotten environment variable cannot expose recorded mail.
 
 ## Next
 
