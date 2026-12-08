@@ -10,6 +10,11 @@ import {
 } from './courses.controller';
 import { addLessonHandler } from '../lessons/lessons.controller';
 import {
+  courseQuizStatsHandler,
+  createQuizHandler,
+  listCourseQuizzesHandler,
+} from '../quizzes/quizzes.controller';
+import {
   completeLessonHandler,
   courseStudentsHandler,
   enrollHandler,
@@ -32,6 +37,15 @@ coursesRouter.post(
   requireRole('instructor', 'admin'),
   addLessonHandler,
 );
+
+coursesRouter.post(
+  '/:id/quizzes',
+  requireAuth,
+  requireRole('instructor', 'admin'),
+  createQuizHandler,
+);
+coursesRouter.get('/:id/quizzes', requireAuth, listCourseQuizzesHandler);
+coursesRouter.get('/:id/quiz-stats', requireAuth, courseQuizStatsHandler);
 
 coursesRouter.post('/:id/enroll', requireAuth, enrollHandler);
 coursesRouter.get('/:id/students', requireAuth, courseStudentsHandler);
