@@ -5,6 +5,7 @@ import { authRouter } from './modules/auth/auth.routes';
 import { usersRouter } from './modules/users/users.routes';
 import { coursesRouter } from './modules/courses/courses.routes';
 import { lessonsRouter } from './modules/lessons/lessons.routes';
+import { enrollmentsRouter } from './modules/enrollments/enrollments.routes';
 import { errorHandler, notFound } from './middleware/error';
 
 export function createApp(): Express {
@@ -22,6 +23,7 @@ export function createApp(): Express {
   app.use('/api/users', usersRouter);
   app.use('/api/courses', coursesRouter);
   app.use('/api/lessons', lessonsRouter);
+  app.use('/api/enrollments', enrollmentsRouter);
 
   app.use(notFound);
   app.use(errorHandler);
