@@ -11,6 +11,13 @@ function required(name: string, fallback?: string): string {
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProduction = nodeEnv === 'production';
 
+// Mail is optional. All three of host, user and password have to be set before
+// anything is actually sent; otherwise the mailer records messages instead.
+const smtpHost = (process.env.SMTP_HOST ?? '').trim();
+const smtpUser = (process.env.SMTP_USER ?? '').trim();
+const smtpPass = process.env.SMTP_PASS ?? '';
+const smtpPort = Number(process.env.SMTP_PORT ?? 587);
+
 export const env = {
   nodeEnv,
   isProduction,
@@ -27,5 +34,18 @@ export const env = {
       : (process.env.JWT_REFRESH_SECRET ?? 'dev-refresh-secret'),
     accessTtl: process.env.ACCESS_TOKEN_TTL ?? '15m',
     refreshTtl: process.env.REFRESH_TOKEN_TTL ?? '7d',
+  },
+  mail: {
+    from: process.env.MAIL_FROM ?? 'no-reply@northlight.local',
+    smtp:
+      smtpHost && smtpUser && smtpPass
+        ? {
+            host: smtpHost,
+            port: smtpPort,
+            secure: smtpPort === 465,
+            user: smtpUser,
+            pass: smtpPass,
+          }
+        : null,
   },
 };
