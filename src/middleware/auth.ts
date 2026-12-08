@@ -44,3 +44,20 @@ export function requireRole(...roles: Role[]) {
     next();
   };
 }
+
+export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) {
+    next();
+    return;
+  }
+
+  const token = header.slice('Bearer '.length).trim();
+  try {
+    const payload = verifyAccessToken(token);
+    req.user = { id: payload.sub, role: payload.role };
+  } catch {
+    // A bad token on a public route is treated as no token at all.
+  }
+  next();
+}
