@@ -27,6 +27,7 @@ function toPublicEnrollment(
       lessonsCount: course.lessonsCount,
     },
     completedLessons: enrollment.completedLessons.map((id) => id.toString()),
+    passedQuizIds: (enrollment.passedQuizIds ?? []).map((id) => id.toString()),
     progress: progressOf(enrollment, course.lessonsCount),
     enrolledAt: enrollment.createdAt,
   };
