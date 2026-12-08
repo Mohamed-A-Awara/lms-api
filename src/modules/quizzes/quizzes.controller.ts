@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiError } from '../../middleware/error';
+import { QUESTION_TYPES } from '../../models/Quiz';
 import type { Role } from '../../models/User';
 import * as quizzesService from './quizzes.service';
 
 const questionSchema = z.object({
-  text: z.string().min(3).max(500),
-  options: z.array(z.string().min(1).max(200)).min(2).max(6),
+  type: z.enum(QUESTION_TYPES).optional(),
+  prompt: z.string().min(3).max(500).optional(),
+  text: z.string().min(3).max(500).optional(),
+  options: z.array(z.string().min(1).max(200)).min(2).max(6).optional(),
   correctIndex: z.number().int().min(0).max(5),
   points: z.number().int().min(1).max(100).optional(),
 });
@@ -15,10 +18,19 @@ const createSchema = z.object({
   title: z.string().min(3).max(140),
   description: z.string().max(1000).optional(),
   passingScore: z.number().int().min(0).max(100).optional(),
+  timeLimitMinutes: z.number().int().min(1).max(600).nullable().optional(),
   questions: z.array(questionSchema).min(1).max(50),
 });
 
-const attemptSchema = z.object({
+const updateSchema = z.object({
+  title: z.string().min(3).max(140).optional(),
+  description: z.string().max(1000).optional(),
+  passingScore: z.number().int().min(0).max(100).optional(),
+  timeLimitMinutes: z.number().int().min(1).max(600).nullable().optional(),
+  questions: z.array(questionSchema).min(1).max(50).optional(),
+});
+
+const submitSchema = z.object({
   answers: z
     .array(
       z.object({
@@ -26,7 +38,6 @@ const attemptSchema = z.object({
         selectedIndex: z.number().int().min(0).max(5),
       }),
     )
-    .min(1)
     .max(50),
 });
 
@@ -109,6 +120,24 @@ export async function getQuizHandler(
   }
 }
 
+export async function updateQuizHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const body = parse(updateSchema, req.body);
+    const quiz = await quizzesService.updateQuiz(
+      req.params.quizId as string,
+      actorOf(req),
+      body,
+    );
+    res.json(quiz);
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function deleteQuizHandler(
   req: Request,
   res: Response,
@@ -122,19 +151,37 @@ export async function deleteQuizHandler(
   }
 }
 
+export async function startAttemptHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await quizzesService.startAttempt(
+      actorOf(req),
+      req.params.quizId as string,
+    );
+    // 201 for a fresh attempt, 200 when the open one is handed back.
+    res.status(result.created ? 201 : 200).json(quizzesService.startPayload(result));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function submitAttemptHandler(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    const body = parse(attemptSchema, req.body);
+    const body = parse(submitSchema, req.body);
     const attempt = await quizzesService.submitAttempt(
       actorOf(req),
       req.params.quizId as string,
+      req.params.attemptId as string,
       body.answers,
     );
-    res.status(201).json(attempt);
+    res.json(attempt);
   } catch (error) {
     next(error);
   }
