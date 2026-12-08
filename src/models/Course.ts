@@ -9,6 +9,8 @@ export interface Course {
   instructor: Types.ObjectId;
   status: CourseStatus;
   lessonsCount: number;
+  price: number;
+  currency: string;
   publishedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +30,8 @@ const courseSchema = new Schema<Course>(
     },
     status: { type: String, enum: COURSE_STATUSES, default: 'draft', index: true },
     lessonsCount: { type: Number, default: 0, min: 0 },
+    price: { type: Number, default: 0, min: 0 },
+    currency: { type: String, default: 'EGP', uppercase: true, maxlength: 3 },
     publishedAt: { type: Date, default: null },
   },
   { timestamps: true },
