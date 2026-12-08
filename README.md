@@ -1,6 +1,6 @@
 # lms-api
 
-REST API for a learning management system: accounts, roles, courses, lessons, quizzes, assignments, offline course sales, an admin console, live notifications and automatic email.
+REST API for a learning management system: accounts, roles, courses, lessons, quizzes, assignments, offline course sales, an admin console, live notifications, automatic email and course certificates.
 
 Node.js, Express, TypeScript, MongoDB.
 
@@ -25,8 +25,10 @@ Node.js, Express, TypeScript, MongoDB.
 - Every notification is stored too, so the badge survives a refresh and a client that was offline still finds the event in its history
 - Automatic email for the four events people act on: the order with its reference code, the course opening, a posted grade, work waiting to be marked
 - Without SMTP the mailer records messages instead of sending them, and `GET /api/dev/outbox` shows exactly what would have gone out
+- Finishing every lesson in a course issues a certificate: a short public code and a one-page PDF carrying the student's name, the course and the instructor
+- Anyone can check a certificate code without an account; the PDF itself is only for the student who earned it and an admin
 - Request validation with Zod and one shared error format
-- 95 tests against an in-memory MongoDB, typecheck and tests on every push
+- 107 tests against an in-memory MongoDB, typecheck and tests on every push
 
 ## Stack
 
@@ -39,6 +41,7 @@ Node.js, Express, TypeScript, MongoDB.
 | Validation | Zod |
 | Realtime | Socket.IO, JWT handshake, one room per user |
 | Mail | Nodemailer, SMTP or an in-memory outbox |
+| PDF | PDFKit, A4 landscape, Caladea embedded in the file |
 | Tests | Vitest + Supertest + mongodb-memory-server |
 | CI | GitHub Actions |
 | Container | Docker, docker-compose with Mongo |
@@ -128,6 +131,9 @@ docker compose up --build
 | GET | `/api/notifications` | authenticated | My newest notifications and my unread count, `?limit=` (default 20, max 100) |
 | POST | `/api/notifications/read-all` | authenticated | Mark everything as read, clears the badge |
 | POST | `/api/notifications/:id/read` | authenticated | Mark one as read, 404 if it is not mine |
+| GET | `/api/certificates/me` | authenticated | My certificates, newest first |
+| GET | `/api/certificates/:code` | public | Verify a certificate code |
+| GET | `/api/certificates/:id/pdf` | owner, admin | The certificate as a one-page PDF |
 | GET | `/api/dev/outbox` | development only | The last 50 messages the mailer recorded instead of sending |
 
 ## Real-time notifications
@@ -166,6 +172,25 @@ The socket is the fast path; the stored notification is the record. `GET /api/no
 
 Set the SMTP variables and the mail leaves the process. Leave them empty and nodemailer's JSON transport runs the same code path but records the message instead: the last 50 are kept in memory and served from `GET /api/dev/outbox`, which is only mounted outside production.
 
+## Certificates
+
+The last lesson a student completes is what earns the certificate. The hook sits in `setLessonCompletion`: when progress on the course reaches 100, the certificate service is called, and it never throws, so a failure there cannot turn a successful lesson completion into a 500.
+
+- One certificate per student per course. A unique compound index enforces it, and a second finish returns the certificate that already exists instead of minting another.
+- Nothing is issued for an unpublished course or for a student who is not enrolled.
+- The code looks like `NL-7K2M-9Q4X`: uppercase, grouped, and drawn from an alphabet without `I`, `O`, `0` and `1`, so it survives being read out loud or copied off paper. It is generated with `crypto.randomInt`, and a collision on the unique index retries with a new code.
+- The student's name, the course title and the instructor's name are copied onto the certificate when it is issued.
+
+| Method | Path | Access | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/certificates/me` | authenticated | `{ id, code, courseId, courseTitle, issuedAt, downloadUrl }[]`, newest first |
+| GET | `/api/certificates/:code` | public | `{ valid: true, studentName, courseTitle, instructorName, issuedAt }`, or 404 |
+| GET | `/api/certificates/:id/pdf` | owner or admin | the PDF, as `Northlight-Certificate-NL-XXXX-XXXX.pdf` |
+
+The PDF is one A4 landscape page: the platform name, "Certificate of completion", the student's name, the course, the issue date, the instructor and the code at the foot with a line saying it can be checked. Caladea is embedded in the file, so it looks the same on a machine that has never seen that font.
+
+`CERTIFICATE_VERIFY_URL` is the address printed under the code. Leave it empty and the footer only says the code can be checked; set it to the public verify page in a deployment and the footer prints `https://your-host/verify/NL-XXXX-XXXX`. The code resolves either way at `GET /api/certificates/:code`.
+
 ## Layout
 
 ```
@@ -173,10 +198,11 @@ src/
   config/        environment and database connection
   middleware/    authentication, optional auth, role checks, error handling
   models/        Mongoose schemas (User, Course, Lesson, Enrollment, Quiz, QuizAttempt,
-                 Purchase, Assignment, Submission, Notification)
+                 Purchase, Assignment, Submission, Notification, Certificate)
   modules/       feature folders (auth, users, courses, lessons, enrollments, quizzes,
-                 purchases, assignments, admin, notifications, mail)
+                 purchases, assignments, admin, notifications, mail, certificates)
   realtime/      the Socket.IO server and its token handshake
+  assets/fonts/  the Caladea faces the certificate PDF embeds
   utils/         token helpers
 tests/           API tests against an in-memory MongoDB
 ```
@@ -213,7 +239,13 @@ Routes stay thin, controllers parse and validate input, services hold the logic.
 - **Without SMTP the mailer still formats the message.** The JSON transport runs the same code path and records the result, so local runs and CI exercise the templates with no mail server, and the outbox shows the exact text a student would read.
 - **The build puts the server at `dist/server.js`.** The tsc program is exactly `src/`, so `rootDir` is `src` and the output mirrors that folder; `package.json` names the same path, so `npm run build && npm start` runs what the build just produced.
 - **The outbox route is not mounted in production.** `createApp()` adds `/api/dev` only when `NODE_ENV` is not production, so a forgotten environment variable cannot expose recorded mail.
+- **A certificate stores the names it was issued with.** The student's name, the course title and the instructor are copied onto the row at issue time instead of joined on every read. A certificate is a record of what was true when it was earned: renaming a course later must not rewrite a document someone already has, and a deleted account must not leave a blank line where a name was.
+- **The code is public and the PDF is not.** Anyone holding the code may confirm that it is real, which is the whole point of printing it. The PDF carries the full names and belongs to one person, so it is only served to that student or an admin.
+- **One certificate per student per course is a database rule, not a service check.** A unique compound index makes two requests that finish the last lesson at the same moment end with one certificate: the loser of the race reads the winner's row and returns it.
+- **A certificate code avoids the letters and digits that look alike.** No `I`, `O`, `0` or `1`, and a retry on the unique index, because the code is meant to be read aloud to someone checking it by hand.
+- **Issuing a certificate cannot fail the request that earned it.** The call is wrapped where the lesson completion triggers it: a certificate that cannot be written is logged, and the student's completion still succeeds. Finishing the course again re-runs issuance, so nothing is lost.
+- **The build copies `src/assets` to `dist/assets`.** tsc emits JavaScript only, so `scripts/copy-assets.mjs` runs after it. Without that step `npm run build && npm start` would look for the certificate fonts in a folder that does not exist.
 
 ## Next
 
-The React client: Arabic and English, a storefront with the order flow, and the admin screens.
+The React client: Arabic and English, a storefront with the order flow, the admin screens, and a public page that checks a certificate code.
