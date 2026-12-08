@@ -10,6 +10,8 @@ import {
 import { UserModel } from '../../models/User';
 import { ApiError } from '../../middleware/error';
 import { findOrFail, type Actor } from '../courses/courses.service';
+import { notify } from '../notifications/notifications.service';
+import { sendOrderConfirmed, sendOrderCreated } from '../mail/mail.service';
 
 export interface PaymentMethodInfo {
   code: PurchaseMethod;
@@ -66,6 +68,11 @@ export const PAYMENT_METHODS: PaymentMethodInfo[] = [
 
 export function listPaymentMethods(): PaymentMethodInfo[] {
   return PAYMENT_METHODS;
+}
+
+/** The English label for a method, for places that only have the code. */
+export function methodLabel(method: PurchaseMethod): string {
+  return PAYMENT_METHODS.find((item) => item.code === method)?.name.en ?? method;
 }
 
 function makeReference(): string {
@@ -139,6 +146,19 @@ export async function requestPurchase(
     status: 'pending',
     reference: makeReference(),
   });
+
+  const studentUser = await UserModel.findById(student);
+  if (studentUser) {
+    sendOrderCreated({
+      to: studentUser.email,
+      studentName: studentUser.name,
+      courseTitle: course.title,
+      amount: purchase.amount,
+      currency: purchase.currency,
+      method: methodLabel(purchase.method),
+      reference: purchase.reference,
+    });
+  }
 
   return toPublicPurchase(purchase, course);
 }
@@ -230,6 +250,21 @@ export async function confirmPurchase(id: string, actor: Actor) {
 
   const course = await CourseModel.findById(purchase.course);
   const student = await UserModel.findById(purchase.student);
+
+  await notify([purchase.student], 'order.confirmed', {
+    purchaseId: purchase.id as string,
+    reference: purchase.reference,
+    courseId: purchase.course.toString(),
+    courseTitle: course?.title ?? '',
+  });
+
+  if (student) {
+    sendOrderConfirmed({
+      to: student.email,
+      studentName: student.name,
+      courseTitle: course?.title ?? '',
+    });
+  }
 
   return {
     ...toPublicPurchase(purchase, course),
