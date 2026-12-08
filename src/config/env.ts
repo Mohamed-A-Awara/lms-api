@@ -35,6 +35,9 @@ export const env = {
     accessTtl: process.env.ACCESS_TOKEN_TTL ?? '15m',
     refreshTtl: process.env.REFRESH_TOKEN_TTL ?? '7d',
   },
+  // Printed at the foot of every certificate. Empty means the footer only
+  // carries the code; set it to the public verify page in a deployment.
+  certificateVerifyUrl: (process.env.CERTIFICATE_VERIFY_URL ?? '').trim(),
   mail: {
     from: process.env.MAIL_FROM ?? 'no-reply@northlight.local',
     smtp:
