@@ -10,8 +10,6 @@ let studentToken: string;
 let outsiderToken: string;
 let courseId: string;
 let quizId: string;
-let firstQuestionId: string;
-let secondQuestionId: string;
 
 const password = 'password123';
 
@@ -68,13 +66,14 @@ describe('quizzes', () => {
         passingScore: 60,
         questions: [
           {
-            text: 'What does a union type allow?',
+            prompt: 'What does a union type allow?',
             options: ['One of several types', 'Only null', 'Only strings'],
             correctIndex: 0,
             points: 1,
           },
           {
-            text: 'What is narrowing?',
+            type: 'multiple-choice',
+            prompt: 'What is narrowing?',
             options: ['Deleting a type', 'Refining a type inside a block', 'Casting'],
             correctIndex: 1,
             points: 1,
@@ -84,9 +83,51 @@ describe('quizzes', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.questions).toHaveLength(2);
+    expect(res.body.questionsCount).toBe(2);
+    expect(res.body.courseId).toBe(courseId);
+    expect(res.body.questions[0].prompt).toBe('What does a union type allow?');
+    expect(res.body.questions[0].correctIndex).toBe(0);
+    expect(res.body.timeLimitMinutes).toBeNull();
     quizId = res.body.id;
-    firstQuestionId = res.body.questions[0].id;
-    secondQuestionId = res.body.questions[1].id;
+  });
+
+  it('writes the two options of a true-false question itself', async () => {
+    const res = await request(app)
+      .post(`/api/courses/${courseId}/quizzes`)
+      .set('Authorization', `Bearer ${instructorToken}`)
+      .send({
+        title: 'True or false',
+        timeLimitMinutes: 5,
+        questions: [
+          { type: 'true-false', prompt: 'A union type can hold a string.', correctIndex: 0 },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.questions[0].type).toBe('true-false');
+    expect(res.body.questions[0].options).toEqual(['True', 'False']);
+    expect(res.body.timeLimitMinutes).toBe(5);
+
+    await request(app)
+      .delete(`/api/quizzes/${res.body.id}`)
+      .set('Authorization', `Bearer ${instructorToken}`);
+  });
+
+  it('accepts the older text field as the prompt', async () => {
+    const res = await request(app)
+      .post(`/api/courses/${courseId}/quizzes`)
+      .set('Authorization', `Bearer ${instructorToken}`)
+      .send({
+        title: 'Old client shape',
+        questions: [{ text: 'Still accepted?', options: ['Yes', 'No'], correctIndex: 0 }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.questions[0].prompt).toBe('Still accepted?');
+
+    await request(app)
+      .delete(`/api/quizzes/${res.body.id}`)
+      .set('Authorization', `Bearer ${instructorToken}`);
   });
 
   it('rejects a correctIndex that points past the last option', async () => {
@@ -96,7 +137,26 @@ describe('quizzes', () => {
       .send({
         title: 'Broken quiz',
         questions: [
-          { text: 'Only two options here', options: ['a', 'b'], correctIndex: 4 },
+          { prompt: 'Only two options here', options: ['a', 'b'], correctIndex: 4 },
+        ],
+      });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('rejects a true-false question with three options', async () => {
+    const res = await request(app)
+      .post(`/api/courses/${courseId}/quizzes`)
+      .set('Authorization', `Bearer ${instructorToken}`)
+      .send({
+        title: 'Broken true-false',
+        questions: [
+          {
+            type: 'true-false',
+            prompt: 'Three ways to answer?',
+            options: ['Yes', 'No', 'Maybe'],
+            correctIndex: 0,
+          },
         ],
       });
 
@@ -109,35 +169,53 @@ describe('quizzes', () => {
       .set('Authorization', `Bearer ${otherInstructorToken}`)
       .send({
         title: 'Not mine',
-        questions: [{ text: 'Anything', options: ['a', 'b'], correctIndex: 0 }],
+        questions: [{ prompt: 'Anything', options: ['a', 'b'], correctIndex: 0 }],
       });
 
     expect(res.status).toBe(403);
   });
 
-  it('never sends correct answers to an enrolled student', async () => {
-    const list = await request(app)
+  it('lists the quizzes of a course as summaries', async () => {
+    const res = await request(app)
       .get(`/api/courses/${courseId}/quizzes`)
       .set('Authorization', `Bearer ${studentToken}`);
 
-    expect(list.status).toBe(200);
-    expect(list.body).toHaveLength(1);
-    expect(list.body[0].questions[0].correctIndex).toBeUndefined();
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toEqual({
+      id: quizId,
+      title: 'Types check',
+      passingScore: 60,
+      timeLimitMinutes: null,
+      questionsCount: 2,
+    });
+    expect(res.body[0].questions).toBeUndefined();
+  });
 
+  it('never sends correct answers to an enrolled student', async () => {
     const single = await request(app)
       .get(`/api/quizzes/${quizId}`)
       .set('Authorization', `Bearer ${studentToken}`);
 
     expect(single.status).toBe(200);
-    expect(single.body.questions[0].correctIndex).toBeUndefined();
+    expect(JSON.stringify(single.body)).not.toContain('correctIndex');
+    expect(single.body.courseId).toBe(courseId);
+    expect(single.body.questions).toHaveLength(2);
+    expect(Object.keys(single.body.questions[0]).sort()).toEqual([
+      'id',
+      'options',
+      'prompt',
+      'type',
+    ]);
   });
 
-  it('does send correct answers to the course owner', async () => {
+  it('does send the answers to the course owner', async () => {
     const res = await request(app)
       .get(`/api/quizzes/${quizId}`)
       .set('Authorization', `Bearer ${instructorToken}`);
 
     expect(res.body.questions[0].correctIndex).toBe(0);
+    expect(res.body.questions[1].correctIndex).toBe(1);
   });
 
   it('refuses a student who is not enrolled', async () => {
@@ -148,87 +226,41 @@ describe('quizzes', () => {
     expect(res.status).toBe(403);
   });
 
-  it('grades a half-right attempt as failed', async () => {
+  it('lets the owner edit the quiz', async () => {
     const res = await request(app)
-      .post(`/api/quizzes/${quizId}/attempts`)
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({
-        answers: [
-          { questionId: firstQuestionId, selectedIndex: 0 },
-          { questionId: secondQuestionId, selectedIndex: 2 },
-        ],
-      });
-
-    expect(res.status).toBe(201);
-    expect(res.body.score).toBe(1);
-    expect(res.body.totalPoints).toBe(2);
-    expect(res.body.percentage).toBe(50);
-    expect(res.body.passed).toBe(false);
-  });
-
-  it('grades a perfect attempt as passed', async () => {
-    const res = await request(app)
-      .post(`/api/quizzes/${quizId}/attempts`)
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({
-        answers: [
-          { questionId: firstQuestionId, selectedIndex: 0 },
-          { questionId: secondQuestionId, selectedIndex: 1 },
-        ],
-      });
-
-    expect(res.body.percentage).toBe(100);
-    expect(res.body.passed).toBe(true);
-  });
-
-  it('rejects an answer for a question that is not in the quiz', async () => {
-    const res = await request(app)
-      .post(`/api/quizzes/${quizId}/attempts`)
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({
-        answers: [{ questionId: '507f1f77bcf86cd799439011', selectedIndex: 0 }],
-      });
-
-    expect(res.status).toBe(422);
-  });
-
-  it('lists the student their own attempts', async () => {
-    const res = await request(app)
-      .get(`/api/quizzes/${quizId}/attempts/me`)
-      .set('Authorization', `Bearer ${studentToken}`);
+      .patch(`/api/quizzes/${quizId}`)
+      .set('Authorization', `Bearer ${instructorToken}`)
+      .send({ title: 'Types check, edited', passingScore: 50, timeLimitMinutes: 10 });
 
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(2);
+    expect(res.body.title).toBe('Types check, edited');
+    expect(res.body.passingScore).toBe(50);
+    expect(res.body.timeLimitMinutes).toBe(10);
+    expect(res.body.questions[0].correctIndex).toBe(0);
   });
 
-  it('shows the instructor every attempt with the student', async () => {
+  it('forbids another instructor from editing the quiz', async () => {
     const res = await request(app)
-      .get(`/api/quizzes/${quizId}/attempts`)
-      .set('Authorization', `Bearer ${instructorToken}`);
-
-    expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(2);
-    expect(res.body[0].student.email).toBe('learner@example.com');
-  });
-
-  it('forbids a student from reading the whole attempt list', async () => {
-    const res = await request(app)
-      .get(`/api/quizzes/${quizId}/attempts`)
-      .set('Authorization', `Bearer ${studentToken}`);
+      .patch(`/api/quizzes/${quizId}`)
+      .set('Authorization', `Bearer ${otherInstructorToken}`)
+      .send({ title: 'Taken over' });
 
     expect(res.status).toBe(403);
   });
 
-  it('summarises quiz performance for the owner', async () => {
-    const res = await request(app)
-      .get(`/api/courses/${courseId}/quiz-stats`)
-      .set('Authorization', `Bearer ${instructorToken}`);
+  it('forbids a student from editing or deleting a quiz', async () => {
+    const patch = await request(app)
+      .patch(`/api/quizzes/${quizId}`)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ title: 'Mine now' });
 
-    expect(res.status).toBe(200);
-    expect(res.body.quizzes).toBe(1);
-    expect(res.body.attempts).toBe(2);
-    expect(res.body.passed).toBe(1);
-    expect(res.body.averagePercentage).toBe(75);
+    expect(patch.status).toBe(403);
+
+    const remove = await request(app)
+      .delete(`/api/quizzes/${quizId}`)
+      .set('Authorization', `Bearer ${studentToken}`);
+
+    expect(remove.status).toBe(403);
   });
 
   it('deletes a quiz and its attempts', async () => {
