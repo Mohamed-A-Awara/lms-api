@@ -11,6 +11,8 @@ import { SubmissionModel, type SubmissionDocument } from '../../models/Submissio
 import { UserModel } from '../../models/User';
 import { ApiError } from '../../middleware/error';
 import { findOrFail, type Actor } from '../courses/courses.service';
+import { notify } from '../notifications/notifications.service';
+import { sendGradePosted, sendNewSubmission } from '../mail/mail.service';
 
 export const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'assignments');
 
@@ -120,6 +122,19 @@ export async function createAssignment(
     maxPoints: input.maxPoints ?? 100,
     createdBy: new Types.ObjectId(actor.id),
   });
+
+  const enrolled = await EnrollmentModel.find({ course: course._id }).select('student');
+  await notify(
+    enrolled.map((enrollment) => enrollment.student),
+    'assignment.created',
+    {
+      assignmentId: assignment.id as string,
+      courseId: course.id as string,
+      courseTitle: course.title,
+      title: assignment.title,
+      dueAt: assignment.dueAt,
+    },
+  );
 
   return toPublicAssignment(assignment, { submissionsCount: 0, gradedCount: 0 });
 }
@@ -302,6 +317,8 @@ export async function submitAssignment(
     student: new Types.ObjectId(actor.id),
   });
 
+  let submission: SubmissionDocument;
+
   if (existing) {
     await removeStoredFile(existing.storedName);
     existing.fileName = file.originalname;
@@ -313,20 +330,55 @@ export async function submitAssignment(
     existing.feedback = null;
     existing.gradedAt = null;
     await existing.save();
-    return toPublicSubmission(existing, true);
+    submission = existing;
+  } else {
+    submission = await SubmissionModel.create({
+      assignment: assignment._id,
+      student: new Types.ObjectId(actor.id),
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      size: file.size,
+      storedName: file.filename,
+      note: note ?? '',
+    });
   }
 
-  const submission = await SubmissionModel.create({
-    assignment: assignment._id,
-    student: new Types.ObjectId(actor.id),
-    fileName: file.originalname,
-    mimeType: file.mimetype,
-    size: file.size,
-    storedName: file.filename,
-    note: note ?? '',
-  });
+  await announceSubmission(assignment, course, submission, actor);
 
   return toPublicSubmission(submission, true);
+}
+
+/** Tell the course owner that work arrived, in the app and by mail. */
+async function announceSubmission(
+  assignment: AssignmentDocument,
+  course: CourseDocument,
+  submission: SubmissionDocument,
+  actor: Actor,
+): Promise<void> {
+  const [student, instructor] = await Promise.all([
+    UserModel.findById(actor.id),
+    UserModel.findById(course.instructor),
+  ]);
+  const studentName = student?.name ?? 'A student';
+
+  await notify([course.instructor], 'submission.received', {
+    assignmentId: assignment.id as string,
+    courseId: course.id as string,
+    assignmentTitle: assignment.title,
+    studentName,
+    fileName: submission.fileName,
+  });
+
+  if (instructor) {
+    sendNewSubmission({
+      to: instructor.email,
+      instructorName: instructor.name,
+      studentName,
+      courseTitle: course.title,
+      assignmentTitle: assignment.title,
+      fileName: submission.fileName,
+    });
+  }
 }
 
 export async function listSubmissions(id: string, actor: Actor) {
@@ -381,6 +433,27 @@ export async function gradeSubmission(
   submission.feedback = input.feedback ?? null;
   submission.gradedAt = new Date();
   await submission.save();
+
+  await notify([submission.student], 'submission.graded', {
+    assignmentId: assignment.id as string,
+    assignmentTitle: assignment.title,
+    grade: submission.grade,
+    maxPoints: assignment.maxPoints,
+    feedback: submission.feedback ?? null,
+  });
+
+  const student = await UserModel.findById(submission.student);
+  if (student) {
+    sendGradePosted({
+      to: student.email,
+      studentName: student.name,
+      courseTitle: course.title,
+      assignmentTitle: assignment.title,
+      grade: input.grade,
+      maxPoints: assignment.maxPoints,
+      feedback: submission.feedback ?? null,
+    });
+  }
 
   return toPublicSubmission(submission, true);
 }
