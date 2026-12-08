@@ -13,6 +13,9 @@ import {
   submissionsRouter,
 } from './modules/assignments/assignments.routes';
 import { adminRouter } from './modules/admin/admin.routes';
+import { notificationsRouter } from './modules/notifications/notifications.routes';
+import { devRouter } from './modules/mail/mail.routes';
+import { env } from './config/env';
 import { errorHandler, notFound } from './middleware/error';
 
 export function createApp(): Express {
@@ -36,6 +39,12 @@ export function createApp(): Express {
   app.use('/api/assignments', assignmentsRouter);
   app.use('/api/submissions', submissionsRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/notifications', notificationsRouter);
+
+  // The recorded outbox is a development aid. It is not a route in production.
+  if (!env.isProduction) {
+    app.use('/api/dev', devRouter);
+  }
 
   app.use(notFound);
   app.use(errorHandler);
