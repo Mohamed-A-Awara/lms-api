@@ -5,15 +5,22 @@ import { COURSE_STATUSES } from '../../models/Course';
 import type { Role } from '../../models/User';
 import * as coursesService from './courses.service';
 
+const money = {
+  price: z.number().min(0).max(1_000_000).optional(),
+  currency: z.string().trim().length(3).toUpperCase().optional(),
+};
+
 const createSchema = z.object({
   title: z.string().min(4).max(140),
   description: z.string().min(10).max(2000),
+  ...money,
 });
 
 const updateSchema = z
   .object({
     title: z.string().min(4).max(140).optional(),
     description: z.string().min(10).max(2000).optional(),
+    ...money,
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Send at least one field to update',
