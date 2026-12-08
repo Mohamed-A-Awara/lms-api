@@ -1,14 +1,13 @@
 import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 import { ApiError } from '../../middleware/error';
-import { ROLES } from '../../models/User';
 import * as authService from './auth.service';
 
 const registerSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   password: z.string().min(8).max(72),
-  role: z.enum(ROLES).optional(),
+  role: z.enum(['student', 'instructor']).optional(),
 });
 
 const loginSchema = z.object({
