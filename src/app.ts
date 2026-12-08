@@ -7,6 +7,12 @@ import { coursesRouter } from './modules/courses/courses.routes';
 import { lessonsRouter } from './modules/lessons/lessons.routes';
 import { enrollmentsRouter } from './modules/enrollments/enrollments.routes';
 import { quizzesRouter } from './modules/quizzes/quizzes.routes';
+import { purchasesRouter } from './modules/purchases/purchases.routes';
+import {
+  assignmentsRouter,
+  submissionsRouter,
+} from './modules/assignments/assignments.routes';
+import { adminRouter } from './modules/admin/admin.routes';
 import { errorHandler, notFound } from './middleware/error';
 
 export function createApp(): Express {
@@ -26,6 +32,10 @@ export function createApp(): Express {
   app.use('/api/lessons', lessonsRouter);
   app.use('/api/enrollments', enrollmentsRouter);
   app.use('/api/quizzes', quizzesRouter);
+  app.use('/api/purchases', purchasesRouter);
+  app.use('/api/assignments', assignmentsRouter);
+  app.use('/api/submissions', submissionsRouter);
+  app.use('/api/admin', adminRouter);
 
   app.use(notFound);
   app.use(errorHandler);
