@@ -9,6 +9,12 @@ import {
   updateHandler,
 } from './courses.controller';
 import { addLessonHandler } from '../lessons/lessons.controller';
+import {
+  completeLessonHandler,
+  courseStudentsHandler,
+  enrollHandler,
+  uncompleteLessonHandler,
+} from '../enrollments/enrollments.controller';
 
 export const coursesRouter = Router();
 
@@ -19,9 +25,19 @@ coursesRouter.post('/', requireAuth, requireRole('instructor', 'admin'), createH
 coursesRouter.patch('/:id', requireAuth, updateHandler);
 coursesRouter.delete('/:id', requireAuth, deleteHandler);
 coursesRouter.patch('/:id/status', requireAuth, statusHandler);
+
 coursesRouter.post(
   '/:courseId/lessons',
   requireAuth,
   requireRole('instructor', 'admin'),
   addLessonHandler,
+);
+
+coursesRouter.post('/:id/enroll', requireAuth, enrollHandler);
+coursesRouter.get('/:id/students', requireAuth, courseStudentsHandler);
+coursesRouter.post('/:id/lessons/:lessonId/complete', requireAuth, completeLessonHandler);
+coursesRouter.delete(
+  '/:id/lessons/:lessonId/complete',
+  requireAuth,
+  uncompleteLessonHandler,
 );
