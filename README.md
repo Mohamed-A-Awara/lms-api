@@ -59,6 +59,22 @@ npm run dev
 
 The API listens on `http://localhost:5000`. Health check: `GET /health`.
 
+## Deploy to Vercel
+
+Deploy this directory as a Vercel project (set the project root to `lms-api`). Configure these environment variables in Vercel:
+
+| Variable | Purpose |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string |
+| `JWT_ACCESS_SECRET` | Access-token signing secret |
+| `JWT_REFRESH_SECRET` | Refresh-token signing secret |
+| `ACCESS_TOKEN_TTL` | Optional access-token lifetime |
+| `REFRESH_TOKEN_TTL` | Optional refresh-token lifetime |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional email settings |
+| `CERTIFICATE_VERIFY_URL` | Optional public certificate verification page |
+
+`NODE_ENV` is set to `production` by Vercel. The deployment uses `src/server.ts` as the serverless Express handler.
+
 ### Environment
 
 `.env.example` lists every variable. Only the mail block is optional:

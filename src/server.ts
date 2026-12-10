@@ -3,11 +3,30 @@ import { createApp } from './app';
 import { connectDatabase, disconnectDatabase } from './config/db';
 import { env } from './config/env';
 import { attachRealtime } from './realtime/socket';
+import mongoose from 'mongoose';
+
+const app = createApp();
+let databaseConnection: Promise<void> | null = null;
+
+async function ensureDatabaseConnection(): Promise<void> {
+  if (mongoose.connection.readyState === 1) {
+    return;
+  }
+
+  databaseConnection ??= connectDatabase(env.mongoUri).catch((error) => {
+    databaseConnection = null;
+    throw error;
+  });
+  await databaseConnection;
+}
+
+app.use((_req, _res, next) => {
+  void ensureDatabaseConnection().then(() => next()).catch(next);
+});
 
 async function main(): Promise<void> {
-  await connectDatabase(env.mongoUri);
+  await ensureDatabaseConnection();
 
-  const app = createApp();
   // Socket.IO shares the HTTP server Express listens on, so the browser
   // connects to the same origin it already uses for the API.
   const server = createServer(app);
@@ -30,8 +49,12 @@ async function main(): Promise<void> {
   process.on('SIGINT', () => void shutdown('SIGINT'));
 }
 
-main().catch((error) => {
-  // eslint-disable-next-line no-console
-  console.error('Failed to start server', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    // eslint-disable-next-line no-console
+    console.error('Failed to start server', error);
+    process.exit(1);
+  });
+}
+
+export default app;
