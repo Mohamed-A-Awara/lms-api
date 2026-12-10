@@ -26,6 +26,21 @@ export default async function handler(
     return;
   }
 
-  const { default: app } = await import('../src/server');
-  await app(req, res);
+  try {
+    const { default: app } = await import('../src/server');
+    await app(req, res);
+  } catch (error) {
+    if (res.headersSent) return;
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        error: {
+          code: 'FUNCTION_INIT_FAILED',
+          message: String((error as Error)?.message ?? error),
+          build: 'env-diagnostic-2',
+        },
+      }),
+    );
+  }
 }
