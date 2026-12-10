@@ -1,5 +1,4 @@
 import path from 'node:path';
-import PDFDocument from 'pdfkit';
 import { env } from '../../config/env';
 
 export interface CertificatePdfFacts {
@@ -161,7 +160,11 @@ function draw(doc: PDFKit.PDFDocument, facts: CertificatePdfFacts): void {
 }
 
 /** One A4 landscape page as a Buffer, ready to stream or attach to a response. */
-export function renderCertificatePdf(facts: CertificatePdfFacts): Promise<Buffer> {
+export async function renderCertificatePdf(facts: CertificatePdfFacts): Promise<Buffer> {
+  // pdfkit pulls in fontkit, which ships as ESM only. Loading it here instead of
+  // at module scope keeps a Node runtime that cannot require it from taking the
+  // whole API down: only the PDF route fails, not every request.
+  const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
