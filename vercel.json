@@ -2,26 +2,26 @@
     "version": 2,
     "builds": [
         {
-            "src": "server.js",
+            "src": "server.ts",
             "use": "@vercel/node"
         }
     ],
     "routes": [
         {
             "src": "/api-docs/(.*)",
-            "dest": "server.js"
+            "dest": "server.ts"
         },
         {
             "src": "/swagger.json",
-            "dest": "server.js"
+            "dest": "server.ts"
         },
         {
             "src": "/api/(.*)",
-            "dest": "server.js"
+            "dest": "server.ts"
         },
         {
             "src": "/(.*)",
-            "dest": "server.js"
+            "dest": "server.ts"
         }
     ]
 }
