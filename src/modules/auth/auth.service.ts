@@ -57,6 +57,27 @@ export async function register(input: RegisterInput): Promise<AuthResult> {
   return issueTokens(user);
 }
 
+/**
+ * Creates the very first admin. A fresh database has no admin and the public
+ * register route only accepts student and instructor, so without this there is
+ * no way in. It is inert once an admin exists: the check below refuses.
+ */
+export async function bootstrapAdmin(email: string): Promise<{ id: string; name: string; email: string; role: Role }> {
+  const admins = await UserModel.countDocuments({ role: 'admin' });
+  if (admins > 0) {
+    throw new ApiError(409, 'An admin already exists');
+  }
+
+  const user = await UserModel.findOne({ email: email.toLowerCase() });
+  if (!user) {
+    throw new ApiError(404, 'No account with that email. Register it first.');
+  }
+
+  user.role = 'admin';
+  await user.save();
+  return toPublicUser(user);
+}
+
 export async function login(email: string, password: string): Promise<AuthResult> {
   const user = await UserModel.findOne({ email: email.toLowerCase() }).select(
     '+passwordHash +refreshTokenHash',
