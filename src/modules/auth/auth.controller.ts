@@ -10,6 +10,10 @@ const registerSchema = z.object({
   role: z.enum(['student', 'instructor']).optional(),
 });
 
+const bootstrapSchema = z.object({
+  email: z.string().email(),
+});
+
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
@@ -37,6 +41,20 @@ export async function registerHandler(
     const body = parse(registerSchema, req.body);
     const result = await authService.register(body);
     res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function bootstrapAdminHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const body = parse(bootstrapSchema, req.body);
+    const user = await authService.bootstrapAdmin(body.email);
+    res.status(200).json({ user });
   } catch (error) {
     next(error);
   }
