@@ -4,6 +4,7 @@ import { connectDatabase, disconnectDatabase } from './config/db';
 import { env } from './config/env';
 import { attachRealtime } from './realtime/socket';
 import mongoose from 'mongoose';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const app = createApp();
 let databaseConnection: Promise<void> | null = null;
@@ -19,10 +20,6 @@ async function ensureDatabaseConnection(): Promise<void> {
   });
   await databaseConnection;
 }
-
-app.use((_req, _res, next) => {
-  void ensureDatabaseConnection().then(() => next()).catch(next);
-});
 
 async function main(): Promise<void> {
   await ensureDatabaseConnection();
@@ -57,4 +54,23 @@ if (require.main === module) {
   });
 }
 
-export default app;
+export default async function handler(
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  try {
+    await ensureDatabaseConnection();
+  } catch (error) {
+    res.statusCode = 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({
+      error: {
+        message: 'Database connection failed',
+        code: 'DATABASE_CONNECTION_FAILED',
+      },
+    }));
+    return;
+  }
+
+  app(req, res);
+}
